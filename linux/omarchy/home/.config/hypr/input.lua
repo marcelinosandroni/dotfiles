@@ -79,3 +79,27 @@ hl.config({
     },
   },
 })
+
+-- Three-finger horizontal swipe: 1:1 workspace switching like macOS's
+-- three-finger space swipe. Omarchy's defaults bind left/right to a discrete
+-- focus() jump, so unset those first (Hyprland rejects a duplicate gesture on
+-- the same fingers and direction).
+hl.gesture({ fingers = 3, direction = "left", action = "unset" })
+hl.gesture({ fingers = 3, direction = "right", action = "unset" })
+hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
+
+-- Workspace swipe feel, macOS-like: content follows the fingers (invert =
+-- natural), no creating empty workspaces when swiping past the edge, and a
+-- little more travel so accidental swipes cancel.
+hl.config({
+  gestures = {
+    workspace_swipe_invert = true,
+    workspace_swipe_distance = 360,
+    workspace_swipe_cancel_ratio = 0.5,
+    workspace_swipe_create_new = false,
+    workspace_swipe_forever = false,
+    workspace_swipe_direction_lock = true,
+    workspace_swipe_direction_lock_threshold = 10,
+    workspace_swipe_min_speed_to_force = 30,
+  },
+})
