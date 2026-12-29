@@ -1,13 +1,14 @@
 -- Third-party compositor plugins.
 
--- Cua Hyprland plugin: lets Cua Driver (computer-use) inject pointer/keyboard
--- on native Wayland through the compositor's protocol. Omarchy packages the
--- module pinned to the installed Hyprland ABI (cua-hyprland-plugin).
--- Transport stays off unless enabled below; the module itself is loaded by
--- the package's loader (cua-hyprland-plugin-load) or the declaration below
--- once the package is installed.
-hl.config({ plugin = { cua = { enabled = true } } })
+-- Cua Hyprland plugin: enables Cua Driver (computer-use) to inject
+-- pointer/keyboard on native Wayland. The module itself is loaded from
+-- hyprland.lua (hl.plugin.load declaration there) so a config reload keeps it
+-- declared. Built for the exact Hyprland ABI; Omarchy ships the matching
+-- package `cua-hyprland-plugin`. Until that package is installed, hyprland.lua
+-- points at a user-local copy of the same build
+-- (~/.local/lib/cua-hyprland/cua-hyprland-plugin.so); once installed, point it
+-- at /usr/lib/cua/hyprland/cua-hyprland-plugin.so and drop the user copy.
 
--- Declared on every evaluation (never guarded): Hyprland reconciles loaded
--- modules after each config evaluation.
-hl.plugin.load("/usr/lib/cua/hyprland/cua-hyprland-plugin.so")
+-- Trusted-local transport: opens the plugin's input endpoints. Driver still
+-- checks permissions per call.
+hl.config({ plugin = { cua = { enabled = true } } })

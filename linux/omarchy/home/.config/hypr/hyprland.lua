@@ -26,6 +26,12 @@ require("hypr.looknfeel")
 require("hypr.autostart")
 require("hypr.plugins")
 
+-- Cua Hyprland plugin: enables Cua Driver computer-use input on native Wayland.
+-- Path must stay a literal (Hyprland reads hl.plugin.load as a declaration on
+-- every evaluation). Switch to /usr/lib/cua/hyprland/cua-hyprland-plugin.so
+-- once the Omarchy package `cua-hyprland-plugin` is installed.
+hl.plugin.load("/home/marcelino/.local/lib/cua-hyprland/cua-hyprland-plugin.so")
+
 -- Toggle config flags dynamically.
 require("default.hypr.toggles")
 
