@@ -148,7 +148,9 @@ install_omarchy() {
     [[ -n ${OMARCHY_DEFAULT_BROWSER:-} ]] && run omarchy default browser "$OMARCHY_DEFAULT_BROWSER"
     [[ -n ${OMARCHY_DEFAULT_TERMINAL:-} ]] && run omarchy default terminal "$OMARCHY_DEFAULT_TERMINAL"
     [[ -n ${OMARCHY_DEFAULT_EDITOR:-} ]] && run omarchy default editor "$OMARCHY_DEFAULT_EDITOR"
-    [[ -n ${OMARCHY_DEFAULT_DICTATION:-} ]] && run omarchy default dictation "$OMARCHY_DEFAULT_DICTATION"
+    # Dictation is deliberately NOT applied with `omarchy default dictation`:
+    # that command runs the backend's installer and opens its settings app.
+    # The choice lives in the tracked file ~/.config/omarchy/defaults/dictation.
     if [[ -n ${OMARCHY_DEFAULT_AGENT:-} ]]; then
       if ((DRY_RUN)); then
         info "omarchy-default-agent --select $OMARCHY_DEFAULT_AGENT"
