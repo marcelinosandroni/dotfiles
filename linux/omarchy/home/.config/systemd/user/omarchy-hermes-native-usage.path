@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Hermes' usage record after Omarchy rewrites it
+
+[Path]
+PathChanged=%h/.local/state/omarchy/agents/usage/hermes.json
+Unit=omarchy-hermes-native-usage.service
+
+[Install]
+WantedBy=default.target

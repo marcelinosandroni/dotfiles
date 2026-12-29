@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+# Keep Hermes' own sessions in Hermes' record for the Omarchy agents panel.
+#
+# Omarchy's Hermes collector (omarchy-agent-usage-hermes) only counts rows its
+# record attributes to Hermes itself: Nous Portal-billed ones (and those from
+# before Hermes kept a route). Sessions Hermes runs on other providers -- here
+# the opencode-go provider at opencode.ai -- get owner None and no collector
+# reads Hermes' state.db for them, so hermes.json stays empty and the agents
+# panel never sees the work.
+#
+# This companion reuses that collector's own scan, attributing any row that
+# belongs to no other Omarchy collector to Hermes. Rows on hardware you run
+# (owner "local") are left alone: the local-models collector reads Hermes'
+# state.db for those and already counts them. Writes the record the same way
+# omarchy-agent-usage-update does (a temp file moved into place), and only
+# when it differs from what is already there, so watching the usage directory
+# does not loop.
+#
+# Triggered by the omarchy-hermes-native-usage.path systemd user unit whenever
+# ~/.local/state/omarchy/agents/usage changes (that is, after every
+# omarchy-agent-usage-update run, including the panel's own refresh).
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+OMARCHY_PATH = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy")
+os.environ.setdefault("OMARCHY_PATH", str(OMARCHY_PATH))
+COLLECTOR = OMARCHY_PATH / "bin" / "omarchy-agent-usage-hermes"
+
+# How long a full record we wrote stands before another trigger recomputes it.
+THROTTLE_SECONDS = 45
+
+
+def cache_dir() -> Path:
+  cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+  return Path(cache) / "omarchy" / "agent-usage" / "hermes-native"
+
+
+def hermes_widget_enabled() -> bool:
+  """Whether ~/.config/omarchy/shell.json still shows the Hermes agent."""
+  shell = Path.home() / ".config/omarchy/shell.json"
+  try:
+    layout = json.loads(shell.read_text()).get("bar", {}).get("layout", {})
+  except (OSError, ValueError):
+    return True
+  for group in layout.values():
+    if not isinstance(group, list):
+      continue
+    for widget in group:
+      if isinstance(widget, dict) and widget.get("id") == "omarchy.agents":
+        providers = widget.get("providers") or {}
+        hermes = providers.get("hermes") or {}
+        return hermes.get("enabled", True) is not False
+  return True
+
+
+def load_collector():
+  """The shipped Hermes collector, as a module (its main() is __main__-guarded)."""
+  if not COLLECTOR.is_file():
+    raise FileNotFoundError(f"{COLLECTOR} is missing (omarchy package too old?)")
+  # The collector has no .py suffix, so name its loader outright.
+  loader = importlib.machinery.SourceFileLoader("omarchy_agent_usage_hermes", str(COLLECTOR))
+  spec = importlib.util.spec_from_loader(loader.name, loader)
+  module = importlib.util.module_from_spec(spec)
+  sys.modules[spec.name] = module
+  loader.exec_module(module)
+  return module
+
+
+def usage_dir() -> Path:
+  state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+  return Path(state) / "omarchy/agents/usage"
+
+
+def same_record(a: dict, b: dict) -> bool:
+  a = {k: v for k, v in a.items() if k != "updatedAt"}
+  b = {k: v for k, v in b.items() if k != "updatedAt"}
+  return a == b
+
+
+def main() -> int:
+  usage = usage_dir()
+  if not usage.is_dir():
+    # The panel has not run an update yet; nothing to complement.
+    return 0
+
+  target = usage / "hermes.json"
+  if not hermes_widget_enabled():
+    return 0
+
+  module = load_collector()
+  if not hasattr(module, "route_owner") or not hasattr(module, "collect"):
+    print("omarchy-agent-usage-hermes-native: collector layout changed; skipping", file=sys.stderr)
+    return 1
+
+  original_route_owner = module.route_owner
+
+  def route_owner(provider, base_url, model):
+    owner = original_route_owner(provider, base_url, model)
+    if owner != "local":
+      # Nothing else counts Hermes rows on cloud providers; keep them here.
+      return module.AGENT_ID
+    return owner
+
+  module.route_owner = route_owner
+
+  try:
+    record = module.collect(force=True, limits_only=False)
+  except Exception as error:  # noqa: BLE001 - surface in the journal, keep the old record
+    print(f"omarchy-agent-usage-hermes-native: scan failed: {error}", file=sys.stderr)
+    return 1
+
+  try:
+    current = json.loads(target.read_text())
+  except (OSError, ValueError):
+    current = None
+  if current is not None and same_record(current, record):
+    return 0
+
+  # The path unit watches the whole directory, so our own write comes back as
+  # a trigger. While the record on disk is already a full one from us, don't
+  # rewrite it on every echo: a live Hermes session keeps adding to its
+  # state.db, so each recomputation would differ and loop. An empty record
+  # (what omarchy-agent-usage-update writes) is always replaced at once.
+  stamp = cache_dir() / "hermes-native.stamp"
+  current_ready = isinstance(current, dict) and current.get("ready") is True and current.get("id") == module.AGENT_ID
+  try:
+    last_write = float(stamp.read_text().strip())
+  except (OSError, ValueError):
+    last_write = 0.0
+  if current_ready and time.time() - last_write < THROTTLE_SECONDS:
+    return 0
+
+  tmp = usage / f".hermes.{os.getpid()}.tmp"
+  try:
+    tmp.write_text(json.dumps(record, separators=(",", ":"), allow_nan=False) + "\n")
+    os.chmod(tmp, 0o600)
+    # Stamp before the record lands: the write wakes the path unit, and the
+    # run it starts must already see this write as ours.
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(f"{time.time():.3f}\n")
+    os.replace(tmp, target)
+  finally:
+    if tmp.exists():
+      tmp.unlink(missing_ok=True)
+  return 0
+
+
+if __name__ == "__main__":
+  sys.exit(main())

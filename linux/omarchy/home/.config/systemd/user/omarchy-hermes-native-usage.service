@@ -1,0 +1,6 @@
+[Unit]
+Description=Count Hermes' own sessions in the Omarchy agents usage record
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/omarchy-agent-usage-hermes-native

@@ -1,0 +1,7 @@
+# Backups and noise
+*.bak
+*.bak.*
+.hermes/
+.env
+.DS_Store
+Thumbs.db
